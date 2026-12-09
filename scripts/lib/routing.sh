@@ -21,7 +21,7 @@ routing_validate_source_url() {
 
 # Accept a Happ onadd deeplink or a JSON profile and emit one canonical deeplink.
 routing_normalize_payload() {
-    local input="${1:-}" payload decoded compact encoded
+    local input="${1:-}" source="${2:-}" payload decoded compact encoded
     [[ -n "$input" ]] || return 1
 
     if printf '%s' "$input" | jq -e . >/dev/null 2>&1; then
@@ -50,7 +50,19 @@ routing_normalize_payload() {
         (.BlockIp | type == "array")
     ' >/dev/null 2>&1 || return 1
 
-    compact=$(printf '%s' "$decoded" | jq -c .) || return 1
+    compact=$(printf '%s' "$decoded" | jq -c \
+        --arg source "$source" --arg default_source "$ROUTING_DEFAULT_SOURCE" '
+        if $source == $default_source then
+            .ProxySites |= reduce (
+                "domain:anthropic.com",
+                "domain:claude.ai",
+                "domain:claude.com",
+                "domain:claudeusercontent.com"
+            ) as $site (.; if index($site) == null then . + [$site] else . end)
+        else
+            .
+        end
+    ') || return 1
     encoded=$(printf '%s' "$compact" | base64 -w 0) || return 1
     printf 'happ://routing/onadd/%s' "$encoded"
 }
@@ -58,7 +70,7 @@ routing_normalize_payload() {
 # Download a source without following redirects into non-HTTP schemes.
 # Supports JSON/deeplink response bodies and routing.help-style Location headers.
 routing_fetch_profile() {
-    local url="$1" headers body code location raw normalized
+    local source="$1" url="$1" headers body code location raw normalized
     routing_validate_source_url "$url" || return 1
 
     for _ in 1 2 3 4 5; do
@@ -79,7 +91,7 @@ routing_fetch_profile() {
                 fi
                 raw=$(<"$body")
                 rm -f "$headers" "$body"
-                normalized=$(routing_normalize_payload "$raw") || return 1
+                normalized=$(routing_normalize_payload "$raw" "$source") || return 1
                 printf '%s' "$normalized"
                 return 0
                 ;;
@@ -90,7 +102,7 @@ routing_fetch_profile() {
                     }' "$headers")
                 rm -f "$headers" "$body"
                 if [[ "$location" == happ://routing/onadd/* ]]; then
-                    normalized=$(routing_normalize_payload "$location") || return 1
+                    normalized=$(routing_normalize_payload "$location" "$source") || return 1
                     printf '%s' "$normalized"
                     return 0
                 fi
@@ -139,7 +151,7 @@ routing_resolve_profile() {
 
     log_warn "Routing source unavailable or invalid; trying last known good profile"
     if [[ -r "$ROUTING_CACHE_FILE" ]]; then
-        cached=$(routing_normalize_payload "$(<"$ROUTING_CACHE_FILE")") || cached=""
+        cached=$(routing_normalize_payload "$(<"$ROUTING_CACHE_FILE")" "$source") || cached=""
         if [[ -n "$cached" ]]; then
             ROUTING_RESOLVED_DEEPLINK="$cached"
             log_ok "Using cached routing profile"
@@ -148,7 +160,7 @@ routing_resolve_profile() {
     fi
 
     if [[ -r "$ROUTING_BUNDLED_PROFILE" ]]; then
-        bundled=$(routing_normalize_payload "$(<"$ROUTING_BUNDLED_PROFILE")") || bundled=""
+        bundled=$(routing_normalize_payload "$(<"$ROUTING_BUNDLED_PROFILE")" "$ROUTING_DEFAULT_SOURCE") || bundled=""
         if [[ -n "$bundled" ]]; then
             ROUTING_RESOLVED_DEEPLINK="$bundled"
             log_warn "Using bundled routing profile"
