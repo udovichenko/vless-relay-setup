@@ -24,7 +24,8 @@ jq -e --argjson original "$decoded" '
         "domain:anthropic.com",
         "domain:claude.ai",
         "domain:claude.com",
-        "domain:claudeusercontent.com"
+        "domain:claudeusercontent.com",
+        "full:api.ipify.org"
     ])
 ' <<< "$default_profile" >/dev/null
 [[ $(routing_normalize_payload "$default_deeplink" "$ROUTING_DEFAULT_SOURCE") == "$default_deeplink" ]]
