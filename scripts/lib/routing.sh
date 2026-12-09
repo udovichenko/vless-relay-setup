@@ -57,7 +57,8 @@ routing_normalize_payload() {
                 "domain:anthropic.com",
                 "domain:claude.ai",
                 "domain:claude.com",
-                "domain:claudeusercontent.com"
+                "domain:claudeusercontent.com",
+                "full:api.ipify.org"
             ) as $site (.; if index($site) == null then . + [$site] else . end)
         else
             .
